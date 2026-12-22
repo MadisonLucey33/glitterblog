@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "",
+  "buildCommand": "node restore-media.mjs",
   "outputDirectory": "public",
   "trailingSlash": true,
   "cleanUrls": false,
@@ -10,7 +10,10 @@
     {
       "source": "/reader-notes.json",
       "headers": [
-        { "key": "Cache-Control", "value": "no-store" }
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
       ]
     }
   ]
