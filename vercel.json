@@ -19,16 +19,16 @@
   ],
   "rewrites": [
     {
-      "source": "/journal",
-      "destination": "/api/journal?view=posts"
+      "source": "/journal/",
+      "destination": "/api/journal/?view=posts"
     },
     {
-      "source": "/journal/:slug",
-      "destination": "/api/journal?view=article&slug=:slug"
+      "source": "/journal/:slug/",
+      "destination": "/api/journal/?view=article&slug=:slug"
     },
     {
-      "source": "/announcements",
-      "destination": "/api/journal?view=announcements"
+      "source": "/announcements/",
+      "destination": "/api/journal/?view=announcements"
     }
   ]
 }
