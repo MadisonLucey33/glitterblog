@@ -1,1 +1,0 @@
-(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[808],{3162:(_,e,u)=>{"use strict";u.r(e),u.d(e,{__N_SSG:()=>n,default:()=>t});var s=u(1971),n=!0;let t=s.A},7619:(_,e,u)=>{(window.__NEXT_P=window.__NEXT_P||[]).push(["/category/[slug]",function(){return u(3162)}])}},_=>{_.O(0,[971,636,593,792],()=>_(_.s=7619)),_N_E=_.O()}]);
