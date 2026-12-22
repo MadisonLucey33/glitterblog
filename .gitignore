@@ -1,7 +1,6 @@
+.env
+.env.*
+.vercel/
 node_modules/
-.next/
-out/
-.history/
-.env*
-*.log
-public/media/
+.DS_Store
+Thumbs.db

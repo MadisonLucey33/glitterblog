@@ -1,24 +1,8 @@
 {
-  "name": "madison-lucey-glitterblog",
+  "name": "madison-lucey-blog-published",
   "version": "11.0.0",
   "private": true,
   "engines": {
     "node": "24.x"
-  },
-  "scripts": {
-    "dev": "next dev --webpack -H 127.0.0.1",
-    "build": "next build --webpack",
-    "edit": "node tools/editor.mjs",
-    "preview": "node tools/preview.mjs",
-    "check": "node tools/check.mjs",
-    "predev": "node tools/prepare.mjs",
-    "prebuild": "node tools/prepare.mjs",
-    "postbuild": "node tools/check.mjs"
-  },
-  "dependencies": {
-    "next": "16.5.3",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "sharp": "0.35.6"
   }
 }
