@@ -1,0 +1,23 @@
+Madison Lucey | Route 66 diary | Private editor v11
+
+Keep this folder outside GitHub. Use the separate GitHub ZIP for deployment.
+Extract this ZIP into a new folder. Keep a backup of older editor changes.
+Install Node.js 24. On Windows open Edit-Blog.cmd and visit
+http://127.0.0.1:4174 while the command window stays open.
+On Linux or macOS open the extracted folder in a terminal and run npm ci
+followed by npm run edit.
+
+Choose an entry and edit the story. Approved comments are below Story.
+Only include the first name, date and public wording. Check approval and
+click Save entry. Moderate live Hygraph comments separately in Hygraph.
+Click Build upload folder. To preview locally run npm run preview and open
+http://127.0.0.1:4173. Local preview uses the same comments API as the deployed copy.
+Without credentials it uses draft mode. With credentials, submissions are real.
+
+For future updates, back up the preview branch's public folder outside
+GitHub. Copy the editor's newly built out folder into that branch and
+rename the copy public. Keep api beside public. Never nest out inside public.
+Keep the four configuration files from the GitHub ZIP. Preserve any chosen
+Formspree ID in this editor's public/reader-notes.json before building.
+See hosting/README.md for Hygraph setup. The hosting/api folder is a backup
+of the server function. Keep the token in Vercel only.
