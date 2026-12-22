@@ -1,0 +1,1 @@
+(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[810],{1819:(_,s,u)=>{"use strict";u.r(s),u.d(s,{__N_SSG:()=>n,default:()=>t});var e=u(1243),n=!0;let t=e.A},3462:(_,s,u)=>{(window.__NEXT_P=window.__NEXT_P||[]).push(["/post/[slug]",function(){return u(1819)}])}},_=>{_.O(0,[243,636,593,792],()=>_(_.s=3462)),_N_E=_.O()}]);
