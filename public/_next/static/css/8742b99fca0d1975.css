@@ -213,3 +213,8 @@ button.cc-heart-3d:focus-visible {
 .journal-comment-status{font-weight:600}
 .journal-more-comments{margin-top:12px;text-decoration:underline}
 @media(max-width:640px){.journal-links{font-size:12px;margin-top:4px}.journal-card-meta{font-size:13px}.journal-inline-photo{max-height:620px}.journal-pagination{gap:10px}.journal-pagination .rainbow{font-size:13px}}
+/* Hide redundant All Posts header link */
+.journal-links a[href="/journal/"],
+.journal-links a[href="/journal/"] + span {
+    display: none !important;
+}
