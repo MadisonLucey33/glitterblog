@@ -5,6 +5,39 @@ import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 function installDiary(version) {
   const home = () => location.pathname === '/' || location.pathname === '/index.html'
   let checking = false
+  let requestedCover
+
+  function prepareCover(event) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    const link = event.target.closest?.('a[href]')
+    if (!link || link.origin !== location.origin || link.hash || !link.pathname.startsWith('/post/')) return
+    const data = window.__NEXT_DATA__?.props?.pageProps
+    const slug = link.pathname.split('/')[2]
+    const card = data?.cards?.find(item => item.slug === slug)
+    const image = data?.images?.[card?.cover]
+    if (!image || requestedCover?.dataset.cover === image.file) return
+    const hint = document.createElement('link')
+    hint.rel = 'preload'
+    hint.as = 'image'
+    hint.fetchPriority = 'high'
+    hint.dataset.cover = image.file
+    if (image.width > image.smallWidth && 'imageSrcset' in hint) {
+      const sources = [[image.small, image.smallWidth], [image.medium, image.mediumWidth], [image.file, image.width]]
+      hint.imageSizes = '(max-width: 960px) 100vw, min(65vw, 1040px)'
+      hint.imageSrcset = sources.filter(([file]) => file).map(([file, width]) => '/media/' + file + ' ' + width + 'w').join(', ')
+    } else if (image.width > image.smallWidth) {
+      return
+    } else {
+      hint.href = '/media/' + image.file
+    }
+    requestedCover?.remove()
+    requestedCover = hint
+    document.head.append(hint)
+  }
+
+  if (!navigator.connection?.saveData && !/2g/.test(navigator.connection?.effectiveType || '')) {
+    document.addEventListener('pointerdown', prepareCover, { passive: true, capture: true })
+  }
   let frame
   let wasHome = home()
 
@@ -125,6 +158,11 @@ function useArticlePosition(slug) {
   let code = replaceOnce(source, 'router.push(href).catch(', 'openDiaryLink(router, href).catch(')
   code = replaceOnce(code, link, helpers + link)
   code = replaceOnce(code, component, component + 'useArticlePosition(d?.slug);')
+  code = replaceOnce(code, 'function S({cards:e,play:t})', 'function S({cards:e,play:t,reading})')
+  code = replaceOnce(code, 'jsx)(S,{cards:t,play:u})', 'jsx)(S,{cards:t,play:u,reading:!!d})')
+  code = replaceOnce(code, 'eager:a<5', 'eager:!reading&&a===0,fetchPriority:!reading&&a===0?"high":"low"')
+  code = replaceOnce(code, 'alt:d.title,className:"hero"', 'alt:d.title,className:"hero",fetchPriority:"high"')
+  code = replaceOnce(code, 'id:e.preview,eager:0===t', 'id:e.preview,eager:false')
   new Script(code)
   const file = 'diary-nav-' + digest(code) + '.js'
   write(folder + file, code)
@@ -143,7 +181,71 @@ const original = readdirSync('public/_next/static/css').find(name => '/_next/sta
 if (!original && !shell.diaryStyle) throw new Error('Original diary stylesheet not found.')
 const source = shell.diaryStyle || shell.css
 const css = read('public' + source) + `
+.mast .headrow {
+  --name-size: clamp(28.6px, 2.882vw, 37.4px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: 16px;
+}
+.headrow .brand strong,
+.headrow .diary-nav .home {
+  font-size: var(--name-size);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: normal;
+  text-shadow: 1px 1px #000;
+}
+.headrow .push {
+  justify-self: end;
+}
+.headrow .diary-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  justify-items: center;
+  gap: 4px 12px;
+}
+.headrow .diary-nav .home {
+  grid-area: 1 / 1 / 2 / -1;
+  white-space: nowrap;
+}
+@media (max-width: 1023px) {
+  .mast .headrow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .headrow .diary-nav {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .headrow .diary-nav .home {
+    grid-column: 2;
+  }
+  .headrow .diary-nav a:first-child {
+    justify-self: end;
+  }
+  .headrow .diary-nav a:nth-child(2) {
+    justify-self: start;
+  }
+}
+@media (max-width: 767px) {
+  .mast .headrow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .headrow .push {
+    justify-self: center;
+  }
+}
+@media (max-width: 440px) {
+  .mast .headrow {
+    --name-size: min(28.6px, 7.5vw);
+  }
+}
 #read .story { min-height: 100svh; }
+@media (min-width: 768px) {
+  #read .story img.hero {
+    scroll-margin-top: 16px;
+  }
+}
 .headrow .brand + p,
 #journal-current-update > p {
   display: none;
@@ -178,6 +280,37 @@ function withoutTagline(text) {
   return text.replace(/("pageProps":\{"site":\{[^{}]*?"tagline":)"(?:[^"\\]|\\.)*"/, '$1""')
 }
 
+function prioritizeCover(html, article) {
+  if (html.includes('data-cover-preload')) return html
+  const images = []
+  let page = html.replace(/<link rel="preload" as="image"[^>]*>/g, tag => {
+    images.push(tag)
+    return ''
+  })
+  if (!images.length) return html
+  const primary = article ? html.match(/<img class="hero"[^>]*>/)?.[0] : html.match(/<div class="strip">.*?(<img [^>]*>)/)?.[1]
+  const asset = primary?.match(/srcset="([^"]+)"/i)?.[1] || primary?.match(/src="([^"]+)"/)?.[1]
+  const lead = images.find(tag => asset && tag.includes('"' + asset + '"'))
+  if (!lead) throw new Error('Check the cover image preload.')
+  const hint = lead.replace('<link ', '<link data-cover-preload fetchpriority="high" ')
+  const opening = '<div class="strip">'
+  const start = page.indexOf(opening)
+  const end = page.indexOf('</div>', start)
+  if (start < 0 || end < 0) throw new Error('Check carousel markup before publishing.')
+  let index = 0
+  const carousel = page.slice(start, end).replace(/<img [^>]*>/g, tag => {
+    if (!tag.includes('sizes="(max-width: 640px)')) return tag
+    const first = index++ === 0 && !article
+    const priority = first ? 'high' : 'low'
+    return tag.replace('<img ', '<img fetchpriority="' + priority + '" ')
+      .replace('loading="eager"', first ? 'loading="eager"' : 'loading="lazy"')
+  })
+  page = page.slice(0, start) + carousel + page.slice(end)
+  if (!article) page = page.slice(0, start + carousel.length) + page.slice(start + carousel.length).replace('loading="eager"', 'loading="lazy"')
+  if (article) page = replaceOnce(page, '<img class="hero"', '<img fetchpriority="high" class="hero"')
+  return replaceOnce(page, '<title', hint + '<title')
+}
+
 function preparePage(html) {
   return withoutTagline(clean(html)).replace(/(<\/a>)<p>[^<]*<\/p>(?=<nav class="journal-links")/, '$1')
 }
@@ -205,6 +338,7 @@ for (const name of readdirSync('public', { recursive: true })) {
   if (!html.includes(shell.css) || !html.includes('id="__next"')) continue
   let page = html.replace(/diary-nav-[a-f0-9]{20}\.js/g, navigation.original).replaceAll(navigation.original, navigation.file)
   page = page.replace(/\/(?:_buildManifest|_diary-[a-f0-9]{20})\.js"/, '/' + navigation.routeFile + '"')
+  if (page.includes('class="strip"')) page = prioritizeCover(page, name.startsWith('post/'))
   if (name.startsWith('post/') && !page.includes('data-entry>')) page = page.replace('</head>', entry + '</head>')
   write(file, page.replaceAll(shell.css, style).replace('</body>', '<script defer src="' + script + '"></script></body>'))
 }
@@ -215,3 +349,9 @@ const dynamic = content.replace(/(<div id="journal-current-update">)<p>[^<]*<\/p
 const journalPage = dynamic.includes('data-entry>') ? dynamic :
   replaceOnce(dynamic, '</head>', "' + (content.includes('journal-article-layout') ? " + JSON.stringify(entry) + " : '') + '</head>")
 if (journalPage !== content) write(template, journalPage)
+
+const library = 'lib/journal.js'
+const helpers = read(library)
+if (!helpers.includes('fetchpriority="high"')) {
+  write(library, replaceOnce(helpers, `return '<img class="'+escape(cls)`, `return '<img '+(eager?'fetchpriority="high" ':'')+'class="'+escape(cls)`))
+}
