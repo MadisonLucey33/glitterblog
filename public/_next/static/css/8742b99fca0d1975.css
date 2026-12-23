@@ -224,3 +224,9 @@ button.cc-heart-3d:focus-visible {
     display: none;
   }
 }
+
+@media (min-width: 768px) {
+  #read .story img.hero {
+    scroll-margin-top: 16px;
+  }
+}
