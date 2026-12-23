@@ -218,3 +218,9 @@ button.cc-heart-3d:focus-visible {
 .journal-links a[href="/journal/"] + span {
     display: none !important;
 }
+
+@media (max-width: 767px) {
+  body:has(.featured) #read .layout h1.sr ~ article.summary:first-of-type {
+    display: none;
+  }
+}
