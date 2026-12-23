@@ -90,6 +90,22 @@ const original = readdirSync('public/_next/static/css').find(name => '/_next/sta
 if (!original && !shell.diaryStyle) throw new Error('Original diary stylesheet not found.')
 const source = shell.diaryStyle || shell.css
 const css = read('public' + source) + `
+.headrow .brand + p,
+#journal-current-update > p {
+  display: none;
+}
+.headrow .brand + .journal-links {
+  margin-top: 46px;
+}
+#journal-current-update {
+  display: flow-root;
+  min-height: 40px;
+}
+@media (max-width: 640px) {
+  .headrow .brand + .journal-links {
+    margin-top: 44px;
+  }
+}
 @media (max-width: 767px) {
   #read .layout h1.sr ~ article.summary[data-featured-match="true"] {
     display: none;
@@ -104,7 +120,15 @@ const css = read('public' + source) + `
 `
 const style = '/diary-' + digest(css) + '.css'
 const clean = html => html.replace(/<script defer src="\/diary-[a-f0-9]{20}\.js"><\/script>/g, '')
-const homepage = clean(read('public/index.html'))
+function withoutTagline(text) {
+  return text.replace(/("pageProps":\{"site":\{[^{}]*?"tagline":)"(?:[^"\\]|\\.)*"/, '$1""')
+}
+
+function preparePage(html) {
+  return withoutTagline(clean(html)).replace(/(<\/a>)<p>[^<]*<\/p>(?=<nav class="journal-links")/, '$1')
+}
+
+const homepage = preparePage(read('public/index.html'))
 if (!homepage.includes(shell.css) || !homepage.includes('class="featured"')) {
   throw new Error('Check the diary homepage and stylesheet before publishing.')
 }
@@ -115,13 +139,24 @@ write('public' + script, '(' + installDiary.toString() + ')(' + JSON.stringify(v
 write('public/diary-version.json', JSON.stringify({ version }))
 
 for (const name of readdirSync('public', { recursive: true })) {
-  if (!name.endsWith('.html')) continue
   const file = 'public/' + name
-  const html = clean(read(file))
+  if (name.startsWith('_next/data/') && name.endsWith('.json')) {
+    const data = read(file)
+    const updated = withoutTagline(data)
+    if (updated !== data) write(file, updated)
+    continue
+  }
+  if (!name.endsWith('.html')) continue
+  const html = preparePage(read(file))
   if (!html.includes(shell.css) || !html.includes('id="__next"')) continue
   write(file, html.replaceAll(shell.css, style).replace('</body>', '<script defer src="' + script + '"></script></body>'))
 }
 write('lib/journal-shell.json', JSON.stringify({ ...shell, diaryStyle: source, css: style }))
+const template = 'api/journal.js'
+const content = read(template)
+const dynamic = content.replace(/(<div id="journal-current-update">)<p>[^<]*<\/p>/, '$1')
+if (dynamic !== content) write(template, dynamic)
+
 const journal = 'public/journal.js'
 const journalCode = read(journal)
 if (!journalCode.includes('function linkDiaryPhotos()')) {
