@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "node restore-media.mjs",
+  "buildCommand": "node restore-media.mjs && node diary.mjs",
   "outputDirectory": "public",
   "trailingSlash": true,
   "cleanUrls": false,
@@ -15,20 +15,56 @@
           "value": "no-store"
         }
       ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/journal.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/diary-version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
     }
   ],
   "rewrites": [
     {
-      "source": "/journal/",
-      "destination": "/api/journal/?view=posts"
+      "source": "/journal",
+      "destination": "/api/journal?view=posts"
     },
     {
-      "source": "/journal/:slug/",
-      "destination": "/api/journal/?view=article&slug=:slug"
+      "source": "/journal/:slug",
+      "destination": "/api/journal?view=article&slug=:slug"
     },
     {
-      "source": "/announcements/",
-      "destination": "/api/journal/?view=announcements"
+      "source": "/announcements",
+      "destination": "/api/journal?view=announcements"
     }
   ]
 }
