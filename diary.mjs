@@ -163,6 +163,7 @@ function useArticlePosition(slug) {
   code = replaceOnce(code, 'eager:a<5', 'eager:!reading&&a===0,fetchPriority:!reading&&a===0?"high":"low"')
   code = replaceOnce(code, 'alt:d.title,className:"hero"', 'alt:d.title,className:"hero",fetchPriority:"high"')
   code = replaceOnce(code, 'id:e.preview,eager:0===t', 'id:e.preview,eager:false')
+  code = patchAnnouncement(code)
   new Script(code)
   const file = 'diary-nav-' + digest(code) + '.js'
   write(folder + file, code)
@@ -175,6 +176,115 @@ function useArticlePosition(slug) {
   return { original, file, routeFile }
 }
 
+function announcementStore(item) {
+  const key = 'diary-published-update'
+  try {
+    if (item === null) return sessionStorage.removeItem(key)
+    if (item) {
+      sessionStorage.setItem(key, JSON.stringify({ item, time: Date.now() }))
+      return
+    }
+    const record = JSON.parse(sessionStorage.getItem(key))
+    if (record && Date.now() - record.time < 120000) return record.item
+  } catch {}
+  return null
+}
+
+function patchAnnouncement(code) {
+  const start = code.indexOf('function DiaryAnnouncement(')
+  const end = code.indexOf('  if(!update)return fallback', start)
+  if (start < 0 || end < start) throw new Error('Unexpected announcement component')
+  const component = `
+function DiaryAnnouncement({fallback}){
+  const [update,setUpdate] = (0,i.useState)(null);
+  (0,i.useLayoutEffect)(()=>{
+    setUpdate(announcementStore());
+    let active=true, pending=false, checked=0;
+    const controller=new AbortController();
+    async function refresh(){
+      if(!active || pending || Date.now()-checked<30000)return;
+      pending=true;
+      try {
+        const item=await loadAnnouncement(controller.signal);
+        if(active){
+          checked=Date.now();
+          setUpdate(item);
+        }
+      }catch{}
+      finally{pending=false}
+    }
+    function visible(){if(!document.hidden)refresh()}
+    refresh();
+    window.addEventListener('focus',refresh);
+    window.addEventListener('online',refresh);
+    document.addEventListener('visibilitychange',visible);
+    return ()=>{
+      active=false;
+      controller.abort();
+      window.removeEventListener('focus',refresh);
+      window.removeEventListener('online',refresh);
+      document.removeEventListener('visibilitychange',visible);
+    };
+  },[]);
+`
+  return code.slice(0,start) + announcementStore.toString() + '\n' + loadAnnouncement.toString() + component + code.slice(end)
+}
+
+async function loadAnnouncement(signal) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const request = new AbortController()
+    const cancel = () => request.abort()
+    if (signal?.aborted) throw new Error('Navigation cancelled')
+    signal?.addEventListener('abort', cancel, { once: true })
+    const timer = setTimeout(cancel, 7000)
+    try {
+      const response = await fetch('/api/diary-updates', {signal: request.signal, cache: 'no-cache'})
+      if (!response.ok) throw new Error('Update unavailable')
+      const {status, update} = await response.json()
+      if (status !== 'ready' || (update !== null && !(update && typeof update.title === 'string' &&
+          typeof update.message === 'string' && Number.isFinite(Date.parse(update.publishedAt))))) {
+        throw new Error('Invalid update')
+      }
+      if (signal?.aborted) throw new Error('Navigation cancelled')
+      announcementStore(update)
+      return update
+    } catch (error) {
+      if (attempt || signal?.aborted) throw error
+      await new Promise(resolve => setTimeout(resolve, 800))
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
+    }
+  }
+}
+
+function patchJournal() {
+  const file = 'public/journal.js'
+  const src = read(file)
+  if (src.includes('function announcementStore(')) return
+  const start = src.indexOf('  try{')
+  const render = src.indexOf('    const detail=document.createElement')
+  const end = src.indexOf('  }catch{}', render)
+  if (start < 0 || render < start || end < render) throw new Error('Unexpected journal header')
+  const header = `
+  ${announcementStore}
+  ${loadAnnouncement}
+  function show(u){
+    if(!u)return container.replaceChildren()
+    const open=container.querySelector('details')?.open
+${src.slice(render,end)}
+    if(open)detail.open=true
+  }
+  show(announcementStore())
+  try{
+    show(await loadAnnouncement())
+`
+  const result = src.slice(0,start) + header + src.slice(end)
+  new Script(result)
+  write(file,result)
+}
+
+patchJournal()
 const navigation = buildNavigation()
 const shell = JSON.parse(read('lib/journal-shell.json'))
 const original = readdirSync('public/_next/static/css').find(name => '/_next/static/css/' + name === shell.css)
