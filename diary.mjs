@@ -3,25 +3,19 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 
 function bindAnnouncement() {
-  function close(restoreFocus) {
-    const panel = document.querySelector('.headrow details.diary-update[open]')
-    if (!panel) return
-    panel.open = false
-    if (restoreFocus) panel.querySelector('summary')?.focus({ preventScroll: true })
-  }
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     const link = event.target.closest?.('.journal-links a[href="/announcements/"]')
-    if (link && link.origin === location.origin &&
-        location.pathname.replace(/\/$/, '') === '/announcements' &&
-        !location.search && !location.hash) {
-      event.preventDefault()
-      return
-    }
-    if (!event.target.closest?.('.diary-update')) close(false)
+    if (link && link.origin === location.origin && location.pathname.replace(/\/$/, '') === '/announcements' &&
+        !location.search && !location.hash) event.preventDefault()
   })
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') close(true)
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    const button = document.querySelector('.headrow .diary-update[aria-expanded="true"]')
+    if (button) {
+      button.click()
+      button.focus({ preventScroll: true })
+    }
   })
 }
 
@@ -104,8 +98,12 @@ function installDiary(version, bindAnnouncement) {
     frame = requestAnimationFrame(update)
   }
 
-  const observer = new MutationObserver(schedule)
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] })
+  const observer = new MutationObserver(records => {
+    if (home() !== wasHome) return schedule()
+    if (!wasHome) return
+    if (records.some(({target}) => target.matches?.('#__next, #read, .layout, .layout > div, .featured, .strip, .strip > a, article.summary, a.cover'))) schedule()
+  })
+  observer.observe(document.getElementById('__next'), { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] })
   addEventListener('popstate', schedule)
   addEventListener('pageshow', event => {
     schedule()
@@ -187,6 +185,12 @@ function useArticlePosition(slug) {
   code = replaceOnce(code, 'eager:a<5', 'eager:!reading&&a===0,fetchPriority:!reading&&a===0?"high":"low"')
   code = replaceOnce(code, 'alt:d.title,className:"hero"', 'alt:d.title,className:"hero",fetchPriority:"high"')
   code = replaceOnce(code, 'id:e.preview,eager:0===t', 'id:e.preview,eager:false')
+  code = replaceOnce(code, 'e.showCarousel&&t.length>1&&', '(0,r.jsx)("div",{id:"announcement-body"}),e.showCarousel&&t.length>1&&')
+  code = replaceOnce(code, 'DiaryAnnouncement,{fallback:e.tagline}', 'DiaryAnnouncement,{route:d?.slug||n||"/"}')
+  const main = readdirSync(folder).find(name => /^main-[a-f0-9]+\.js$/.test(name))
+  if (!main || !read(folder + main).includes('a=r(8465),o=({children:e,type:t})')) {
+    throw new Error('Check the React portal module for this export.')
+  }
   code = patchAnnouncement(code)
   new Script(code)
   const file = 'diary-nav-' + digest(code) + '.js'
@@ -216,10 +220,13 @@ function announcementStore(item) {
 
 function patchAnnouncement(code) {
   const start = code.indexOf('function DiaryAnnouncement(')
-  const end = code.indexOf('  if(!update)return fallback', start)
+  const end = code.indexOf('function useJournalFeed(', start)
   if (start < 0 || end < start) throw new Error('Unexpected announcement component')
   const component = `
-function DiaryAnnouncement({fallback}){
+function DiaryAnnouncement({route}){
+  const [openedOn,setOpenedOn] = i.useState(null);
+  const expanded = openedOn === route;
+  i.useEffect(()=>{if(openedOn && !expanded)setOpenedOn(null)},[openedOn,expanded]);
   const [update,setUpdate] = (0,i.useState)(null);
   (0,i.useLayoutEffect)(()=>{
     setUpdate(announcementStore());
@@ -252,6 +259,21 @@ function DiaryAnnouncement({fallback}){
       document.removeEventListener('visibilitychange',visible);
     };
   },[]);
+  if(!update)return null;
+  const date = new Intl.DateTimeFormat("en-US",{dateStyle:"long",timeZone:"America/New_York"}).format(new Date(update.publishedAt));
+  const panel = document.getElementById("announcement-body");
+  return (0,r.jsxs)(r.Fragment,{children:[
+    (0,r.jsxs)("button",{type:"button",className:"diary-update","aria-expanded":expanded,
+      "aria-controls":"announcement-body",onClick:()=>setOpenedOn(expanded?null:route),children:[
+        (0,r.jsx)("span",{className:"diary-update-title",children:update.title}),
+        " \\u00b7 ",
+        (0,r.jsx)("time",{dateTime:update.publishedAt,children:date})
+    ]}),
+    expanded && panel ? a(8465).createPortal((0,r.jsx)("div",{
+      className:"diary-update-message",children:update.message
+    }),panel) : null
+  ]});
+}
 `
   return code.slice(0,start) + announcementStore.toString() + '\n' + loadAnnouncement.toString() + component + code.slice(end)
 }
@@ -287,31 +309,53 @@ async function loadAnnouncement(signal) {
 function patchJournal() {
   const file = 'public/journal.js'
   const src = read(file)
-  if (src.includes('function announcementStore(')) return
-  const start = src.indexOf('  try{')
-  const render = src.indexOf('    const detail=document.createElement')
-  const end = src.indexOf('  }catch{}', render)
-  if (start < 0 || render < start || end < render) throw new Error('Unexpected journal header')
-  const header = `
+  const comments = src.indexOf(';(function(){\n  const section=document.querySelector(\'.journal-comments\')')
+  if (comments < 0) throw new Error('Unexpected journal template')
+  const header = `'use strict'
+;(async function(){
   ${bindAnnouncement}
-  bindAnnouncement()
   ${announcementStore}
   ${loadAnnouncement}
-  let displayed
-  function show(u){
-    if(displayed && u && displayed.title===u.title && displayed.message===u.message &&
-       displayed.publishedAt===u.publishedAt)return
-    displayed=u
-    if(!u)return container.replaceChildren()
-    const open=container.querySelector('details')?.open
-${src.slice(render,end)}
-    if(open)detail.open=true
+  bindAnnouncement()
+  const container = document.getElementById('journal-current-update')
+  const panel = document.getElementById('announcement-body')
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'diary-update'
+  button.setAttribute('aria-controls', panel.id)
+  button.setAttribute('aria-expanded', 'false')
+  const title = document.createElement('span')
+  title.className = 'diary-update-title'
+  const time = document.createElement('time')
+  button.append(title,' \\u00b7 ',time)
+  const message = document.createElement('div')
+  message.className = 'diary-update-message'
+  button.addEventListener('click',()=>{
+    const expand = !message.isConnected
+    if (expand) panel.append(message)
+    else message.remove()
+    button.setAttribute('aria-expanded', String(expand))
+  })
+  function show(item) {
+    if (!item) {
+      button.remove()
+      message.remove()
+      button.setAttribute('aria-expanded','false')
+      return
+    }
+    if (title.textContent !== item.title) title.textContent = item.title
+    if (time.dateTime !== item.publishedAt) {
+      time.dateTime = item.publishedAt
+      time.textContent = new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'America/New_York'}).format(new Date(item.publishedAt))
+    }
+    if (message.textContent !== item.message) message.textContent = item.message
+    if (!button.isConnected) container.append(button)
   }
   show(announcementStore())
-  try{
-    show(await loadAnnouncement())
+  try { show(await loadAnnouncement()) } catch {}
+})()
 `
-  const result = src.slice(0,start) + header + src.slice(end)
+  const result = header + src.slice(comments)
   new Script(result)
   write(file,result)
 }
@@ -323,25 +367,69 @@ const original = readdirSync('public/_next/static/css').find(name => '/_next/sta
 if (!original && !shell.diaryStyle) throw new Error('Original diary stylesheet not found.')
 const source = shell.diaryStyle || shell.css
 const css = read('public' + source) + `
-.mast:has(.diary-update[open]) {
-  z-index: 5;
-}
-.mast:has(.diary-update[open]) .headrow {
-  z-index: 10;
-}
-.mast:has(.diary-update[open]) .wave {
+.mast .wave {
   pointer-events: none;
 }
-.headrow .diary-update[open] .diary-update-message {
-  position: absolute;
-  inset: calc(100% + 16px) 0 auto;
-  margin: 0;
+#announcement-body {
+  display: flow-root;
+}
+#announcement-body:empty {
+  display: none;
+}
+#announcement-body .diary-update-message {
+  margin: 16px 0 0;
   max-width: 76ch;
-  max-height: 50vh;
-  max-height: 50svh;
-  overflow: auto;
-  background: var(--navy);
-  box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  font-size: clamp(12px, 1.24vw, 16px);
+}
+.headrow button.diary-update {
+  display: block;
+  padding: 2px 0;
+  min-height: 32px;
+  background: transparent;
+  text-align: left;
+  text-underline-offset: 3px;
+}
+.headrow button.diary-update::before {
+  content: "";
+  display: inline-block;
+  border: .35em solid transparent;
+  border-left-color: currentColor;
+  vertical-align: .02em;
+}
+.headrow button.diary-update[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+  transform-origin: 25% 50%;
+}
+.headrow button.diary-update:hover .diary-update-title {
+  text-decoration: underline;
+}
+.headrow button.diary-update:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.headrow .journal-links a[href="/journal/"],
+.headrow .journal-links a[href="/journal/"] + span {
+  display: none;
+}
+.headrow .journal-links a[href="/announcements/"] {
+  min-width: 9em;
+}
+.headrow .diary-nav a {
+  justify-content: center;
+  white-space: nowrap;
+}
+.headrow .diary-nav a:first-child {
+  min-width: 4.12em;
+}
+.headrow .diary-nav a:nth-child(2) {
+  min-width: 3.55em;
+}
+.headrow .diary-nav .home {
+  min-width: 6em;
+}
+.headrow .push .front {
+  box-sizing: content-box;
+  min-width: 9.8em;
 }
 .mast .headrow {
   position: relative;
@@ -429,6 +517,7 @@ const css = read('public' + source) + `
   }
 }
 @media (max-width: 767px) {
+  body:has(.featured) #read .layout h1.sr ~ article.summary:first-of-type:not(.journal-live-card):not([data-featured-match="false"]),
   #read .layout h1.sr ~ article.summary[data-featured-match="true"] {
     display: none;
   }
@@ -477,8 +566,24 @@ function prioritizeCover(html, article) {
   return replaceOnce(page, '<title', hint + '<title')
 }
 
+const fontHints = [700,600,400].map(weight =>
+  '<link rel="preload" href="/fonts/montserrat-latin-' + weight + '-normal.woff2" as="font" type="font/woff2" crossorigin="anonymous">'
+).join('')
+const region = '<div id="announcement-body"></div>'
+function prepareHeader(html) {
+  if (!html.includes('class="headrow"')) return html
+  if (!html.includes('id="announcement-body"')) {
+    const end = '</span></a></div>'
+    const start = html.indexOf('class="headrow"')
+    const index = html.indexOf(end, html.indexOf('class="push"', start))
+    if (index < start) throw new Error('Check the navigation structure')
+    html = html.slice(0,index+end.length) + region + html.slice(index+end.length)
+  }
+  if (!html.includes(fontHints)) html = html.replace('<link rel="stylesheet"', fontHints + '<link rel="stylesheet"')
+  return html
+}
 function preparePage(html) {
-  return withoutTagline(clean(html)).replace(/(<\/a>)<p>[^<]*<\/p>(?=<nav class="journal-links")/, '$1')
+  return withoutTagline(clean(prepareHeader(html))).replace(/(<\/a>)<p>[^<]*<\/p>(?=<nav class="journal-links")/, '$1')
 }
 
 const homepage = preparePage(read('public/index.html'))
@@ -514,7 +619,7 @@ const content = read(template)
 const brandPattern = /<a class="brand" href="\/">[\s\S]*?<\/a>/
 const brand = homepage.match(brandPattern)?.[0]
 if (!brand || !brandPattern.test(content)) throw new Error('Missing diary brand')
-const dynamic = content.replace(brandPattern, () => brand.replaceAll("'", "&#39;")).replace(/(<div id="journal-current-update">)<p>[^<]*<\/p>/, '$1')
+const dynamic = prepareHeader(content).replace(/src="\/journal\.js(?:\?v=[a-f0-9]+)?"/, 'src="/journal.js?v=' + digest(read('public/journal.js')) + '"').replace(brandPattern, () => brand.replaceAll("'", "&#39;")).replace(/(<div id="journal-current-update">)<p>[^<]*<\/p>/, '$1')
 const journalPage = dynamic.includes('data-entry>') ? dynamic :
   replaceOnce(dynamic, '</head>', "' + (content.includes('journal-article-layout') ? " + JSON.stringify(entry) + " : '') + '</head>")
 if (journalPage !== content) write(template, journalPage)
