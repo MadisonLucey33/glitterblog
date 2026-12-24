@@ -2,6 +2,129 @@ import { Script } from 'node:vm'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 
+const cardPalette = [
+  ['#E60045', '#fff', '#92002C'],
+  ['#F06418', '#19111A', '#A2360B'],
+  ['#EDAA12', '#19111A', '#A46504'],
+  ['#65B346', '#101C14', '#367327'],
+  ['#00B8B0', '#071F22', '#00736E'],
+  ['#3478E5', '#080D18', '#1D489B'],
+  ['#8538B5', '#fff', '#502271'],
+  ['#E73991', '#170812', '#9B1857']
+]
+
+function cardColors() {
+  const groups = cardPalette.map((_, i) => ['[data-accent="' + i + '"]'])
+  for (const [index, post] of legacyCards.entries()) {
+    if (!/^[a-z0-9-]+$/.test(post.slug)) throw new Error('Unexpected post slug')
+    const link = 'a[href="/post/' + post.slug + '/"]'
+    groups[index % groups.length].push(
+      ':is(.strip,.recent,.adjacent) > ' + link,
+      '.summary:has(> .cover' + link.slice(1) + ')'
+    )
+  }
+  return groups.map((selectors, i) => {
+    const [color, ink, edge] = cardPalette[i]
+    return selectors.join(',\n') + ' { --card-color:' + color + '; --card-ink:' + ink + '; --card-edge:' + edge + '; --card-index:' + i + '; }'
+  }).join('\n')
+}
+
+function installCardControls() {
+  const target = '.summary a.rainbow, .adjacent > a, .featured > button'
+  const current = new Map()
+  function press(id, control) {
+    if (!control || current.has(id)) return
+    current.set(id, control)
+    control.dataset.motion = 'down'
+  }
+  function release(id, cancelled = false) {
+    const control = current.get(id)
+    if (!control) return
+    current.delete(id)
+    if (cancelled) delete control.dataset.motion
+    else control.dataset.motion = 'rebound'
+  }
+  document.addEventListener('pointerdown', event => {
+    if (event.button === 0 && event.isPrimary) press(event.pointerId, event.target.closest(target))
+  }, { passive:true })
+  window.addEventListener('pointerup', event => release(event.pointerId), { passive:true })
+  window.addEventListener('pointercancel', event => release(event.pointerId, true))
+  document.addEventListener('keydown', event => {
+    if (event.repeat) return
+    const control = event.target.closest(target)
+    if (event.key === 'Enter' || (event.key === ' ' && control?.tagName === 'BUTTON')) press(event.key, control)
+  })
+  document.addEventListener('keyup', event => release(event.key))
+  window.addEventListener('blur', () => {
+    for (const id of current.keys()) release(id, true)
+  })
+  document.addEventListener('pointerout', event => {
+    const control = event.target.closest(target)
+    if (control && !control.contains(event.relatedTarget) && control.dataset.motion === 'rest') delete control.dataset.motion
+  })
+  document.addEventListener('animationend', event => {
+    if (event.animationName !== 'card-rebound') return
+    const control = event.target.closest(target)
+    if (!control || control.dataset.motion !== 'rebound') return
+    if (control.matches(':hover')) control.dataset.motion = 'rest'
+    else delete control.dataset.motion
+  })
+  function align(strip) {
+    const cards = strip.children
+    if (!cards.length) return
+    const stride = cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : strip.clientWidth
+    if (stride <= 0) return
+    const first = Math.min(cards.length - 1, Math.max(0, Math.round(strip.scrollLeft / stride)))
+    const visible = Number(getComputedStyle(strip).getPropertyValue('--num')) || 1
+    const last = Math.min(first + visible - 1, cards.length - 1)
+    for (const [selector, card] of [['.prev', cards[first]], ['.next', cards[last]]]) {
+      const button = strip.parentNode.querySelector(selector)
+      const accent = getComputedStyle(card).getPropertyValue('--card-index').trim()
+      if (button && accent && accent !== button.dataset.accent) button.dataset.accent = accent
+    }
+  }
+  let frame
+  function schedule() {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      const strip = document.querySelector('.featured .strip')
+      if (strip) align(strip)
+    })
+  }
+  document.addEventListener('scroll', event => {
+    if (event.target.classList?.contains('strip')) schedule()
+  }, { passive:true, capture:true })
+  window.addEventListener('resize', schedule, { passive:true })
+  window.addEventListener('pageshow', schedule)
+  window.addEventListener('diary-carousel', schedule)
+  schedule()
+}
+
+const liveAccent = `function liveCardAccent(slug) {
+  let value = 0
+  for (const character of slug) value = (value * 31 + character.charCodeAt(0)) >>> 0
+  return value % ${cardPalette.length}
+}
+`
+
+function patchCards(code) {
+  const template = 'function JournalCard({post})'
+  code = replaceOnce(code, template, liveAccent + template)
+  const story = 'className:"panel story"'
+  code = replaceOnce(code, story, story + ',"data-accent":' + JSON.stringify(storyAccents) + '[d.slug]')
+  const label = 'children:"Continue Reading"'
+  if (code.split(label).length !== 3) throw new Error('Unexpected post link template')
+  code = code.replaceAll(label, 'children:(0,r.jsx)("span",{className:"card-label",children:"Continue Reading"})')
+  code = replaceOnce(code, 'className:"panel summary journal-live-card"', 'className:"panel summary journal-live-card","data-accent":liveCardAccent(post.slug)')
+  code = replaceOnce(code, 'href:"/journal/"+encodeURIComponent(post.slug)+"/",children:[', 'href:"/journal/"+encodeURIComponent(post.slug)+"/","data-accent":liveCardAccent(post.slug),children:[')
+  return replaceOnce(code, 'function S({cards:e,play:t,reading}){', 'function S({cards:e,play:t,reading}){i.useLayoutEffect(()=>{window.dispatchEvent(new Event("diary-carousel"))},[e]);')
+}
+
+function cardMarkup(html) {
+  return html.replaceAll('>Continue Reading</a>', '><span class="card-label">Continue Reading</span></a>')
+}
+
 function bindAnnouncement() {
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
@@ -19,10 +142,125 @@ function bindAnnouncement() {
   })
 }
 
-function installDiary(version, bindAnnouncement) {
+function watchRelease(version) {
+  const marker = 'diary-refresh'
+  const bookmark = 'diary-position'
+  const page = () => location.pathname + location.search + location.hash
+  const blocks = '.story .copy h1, .story .prose > *, .journal-rich-text > *, .entry-media, .journal-photos figure, .adjacent, #comments, .journal-announcement, article.summary'
+  let pending
+  let leaving = false
+  let timer
+  const edited = new WeakSet()
+  document.addEventListener('input', event => {
+    if (event.target.form) edited.add(event.target.form)
+  }, true)
+  document.addEventListener('reset', event => edited.delete(event.target), true)
+
+  function busy() {
+    if (document.hidden || !navigator.onLine || leaving) return true
+    if (document.activeElement?.matches('input,textarea,select,[contenteditable],iframe')) return true
+    if (document.querySelector('fieldset:disabled,.journal-comment-form button:disabled,.movie iframe,.inline-photo[aria-expanded="true"],.diary-update[aria-expanded="true"]')) return true
+    for (const field of document.querySelectorAll('textarea,input[name="name"],input[name="email"],[contenteditable="true"]')) {
+      if (field.isContentEditable ? field.textContent : field.value) {
+        if (field.name === 'name' || field.name === 'email') {
+          if (field.form?.elements.remember?.checked && !edited.has(field.form)) continue
+        }
+        return true
+      }
+    }
+    return false
+  }
+
+  function position() {
+    const nodes = Array.from(document.querySelectorAll(blocks))
+    const index = nodes.findIndex(node => {
+      const rect = node.getBoundingClientRect()
+      return rect.height && rect.top <= innerHeight / 3 && rect.bottom > innerHeight / 3
+    })
+    return { path: page(), time: Date.now(), y: scrollY, index, top: nodes[index]?.getBoundingClientRect().top }
+  }
+
+  function restore() {
+    const raw = sessionStorage.getItem(bookmark)
+    if (!raw) return
+    sessionStorage.removeItem(bookmark)
+    if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return
+    const saved = JSON.parse(raw)
+    if (saved.path !== page() || Date.now() - saved.time > 60000) return
+    const events = ['pointerdown', 'wheel', 'keydown', 'touchstart', 'input', 'pagehide']
+    const resize = new ResizeObserver(move)
+    function stop() {
+      resize.disconnect()
+      for (const name of events) removeEventListener(name, stop, true)
+    }
+    function move() {
+      if (page() !== saved.path || document.hidden) return stop()
+      const node = document.querySelectorAll(blocks)[saved.index]
+      const y = node?.getClientRects().length && saved.y > 0
+        ? scrollY + node.getBoundingClientRect().top - saved.top : saved.y
+      if (Number.isFinite(y) && Math.abs(scrollY - y) > 1) scrollTo({top:y,behavior:'instant'})
+    }
+    for (const name of events) addEventListener(name, stop, {capture:true,passive:true})
+    resize.observe(document.body)
+    move()
+    setTimeout(stop, 2500)
+  }
+
+  async function check() {
+    if (busy()) return
+    const path = page()
+    if (pending?.path === path) return
+    pending?.controller.abort()
+    const controller = new AbortController()
+    pending = {path,controller}
+    const timeout = setTimeout(() => controller.abort(), 5000)
+    try {
+      const response = await fetch('/diary-version.json', {cache:'no-store',signal:controller.signal})
+      if (!response.ok) return
+      const current = (await response.json()).version
+      if (controller.signal.aborted || path !== page() || busy()) return
+      if (typeof current !== 'string' || !/^[a-f0-9]{20}$/.test(current)) return
+      const key = location.pathname + ':' + current
+      if (current === version) {
+        if (sessionStorage.getItem(marker) === key) sessionStorage.removeItem(marker)
+        return
+      }
+      if (sessionStorage.getItem(marker) === key) return
+      sessionStorage.setItem(bookmark, JSON.stringify(position()))
+      sessionStorage.setItem(marker, key)
+      leaving = true
+      location.reload()
+    } catch {
+      return
+    } finally {
+      clearTimeout(timeout)
+      if (pending?.controller === controller) pending = null
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer)
+    timer = setTimeout(check, 300)
+  }
+  addEventListener('pagehide', () => {
+    clearTimeout(timer)
+    pending?.controller.abort()
+    pending = null
+  })
+  addEventListener('pageshow', schedule)
+  addEventListener('online', schedule)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) schedule()
+  })
+  try { restore() } catch {}
+  if (document.readyState === 'complete') schedule()
+  return schedule
+}
+
+function installDiary(checkVersion, bindAnnouncement) {
   bindAnnouncement()
   const home = () => location.pathname === '/' || location.pathname === '/index.html'
-  let checking = false
+  let previousPage = location.pathname + location.search
   let requestedCover
 
   function prepareCover(event) {
@@ -59,28 +297,12 @@ function installDiary(version, bindAnnouncement) {
   let frame
   let wasHome = home()
 
-  async function checkVersion() {
-    if (checking || !home() || document.hidden || !navigator.onLine) return
-    if (document.querySelector('textarea:focus, input:focus, [contenteditable="true"]:focus')) return
-    checking = true
-    try {
-      const response = await fetch('/diary-version.json', { cache: 'no-store' })
-      if (!response.ok) return
-      const current = (await response.json()).version
-      if (!home() || !/^[a-f0-9]{20}$/.test(current) || current === version) return
-      const key = 'diary-refresh'
-      if (sessionStorage.getItem(key) === current) return
-      sessionStorage.setItem(key, current)
-      location.reload()
-    } catch {
-      return
-    } finally {
-      checking = false
-    }
-  }
-
   function update() {
-    if (home() && !wasHome) checkVersion()
+    const nextPage = location.pathname + location.search
+    if (nextPage !== previousPage) {
+      previousPage = nextPage
+      checkVersion()
+    }
     wasHome = home()
     if (wasHome) {
       const first = document.querySelector('.featured .strip > a')
@@ -99,19 +321,13 @@ function installDiary(version, bindAnnouncement) {
   }
 
   const observer = new MutationObserver(records => {
-    if (home() !== wasHome) return schedule()
+    if (location.pathname + location.search !== previousPage) return schedule()
     if (!wasHome) return
     if (records.some(({target}) => target.matches?.('#__next, #read, .layout, .layout > div, .featured, .strip, .strip > a, article.summary, a.cover'))) schedule()
   })
   observer.observe(document.getElementById('__next'), { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] })
   addEventListener('popstate', schedule)
-  addEventListener('pageshow', event => {
-    schedule()
-    if (event.persisted) checkVersion()
-  })
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) checkVersion()
-  })
+  addEventListener('pageshow', schedule)
   schedule()
 }
 
@@ -150,10 +366,11 @@ function buildNavigation() {
   const component = 'function _({site:e,cards:t,categories:a,category:n,post:d,images:h}){'
   const helpers = `
 let articleDestination = null
-function openDiaryLink(router, href) {
+function openDiaryLink(router, href, link) {
   const url = new URL(href, location.href)
   const article = url.origin === location.origin && /^\\/post\\/[^/]+\\/?$/.test(url.pathname) && !url.hash
-  if (!article) {
+  const fromCarousel = link.closest(".featured .strip") && matchMedia("(min-width: 768px)").matches
+  if (!article || fromCarousel) {
     articleDestination = null
     return router.push(href)
   }
@@ -177,7 +394,7 @@ function useArticlePosition(slug) {
   }, [slug])
 }
 `
-  let code = replaceOnce(source, 'router.push(href).catch(', 'openDiaryLink(router, href).catch(')
+  let code = replaceOnce(source, 'router.push(href).catch(', 'openDiaryLink(router, href, event.currentTarget).catch(')
   code = replaceOnce(code, link, helpers + link)
   code = replaceOnce(code, component, component + 'useArticlePosition(d?.slug);')
   code = replaceOnce(code, 'function S({cards:e,play:t})', 'function S({cards:e,play:t,reading})')
@@ -191,7 +408,7 @@ function useArticlePosition(slug) {
   if (!main || !read(folder + main).includes('a=r(8465),o=({children:e,type:t})')) {
     throw new Error('Check the React portal module for this export.')
   }
-  code = patchAnnouncement(code)
+  code = patchCards(patchAnnouncement(code))
   new Script(code)
   const file = 'diary-nav-' + digest(code) + '.js'
   write(folder + file, code)
@@ -306,7 +523,7 @@ async function loadAnnouncement(signal) {
   }
 }
 
-function patchJournal() {
+function patchJournal(release) {
   const file = 'public/journal.js'
   const src = read(file)
   const comments = src.indexOf(';(function(){\n  const section=document.querySelector(\'.journal-comments\')')
@@ -355,12 +572,13 @@ function patchJournal() {
   try { show(await loadAnnouncement()) } catch {}
 })()
 `
-  const result = header + src.slice(comments)
-  new Script(result)
-  write(file,result)
+  const result = header + src.slice(comments).split('\n;(function installCardControls()')[0] + '\n;(' + installCardControls.toString() + ')()\n'
+  new Script(result + release)
+  write(file,result + release)
 }
 
-patchJournal()
+const legacyCards = JSON.parse(read('lib/journal-legacy.json'))
+const storyAccents = Object.fromEntries(legacyCards.map((post, i) => [post.slug, i % cardPalette.length]))
 const navigation = buildNavigation()
 const shell = JSON.parse(read('lib/journal-shell.json'))
 const original = readdirSync('public/_next/static/css').find(name => '/_next/static/css/' + name === shell.css)
@@ -528,6 +746,167 @@ const css = read('public' + source) + `
     display: block;
   }
 }
+${cardColors()}
+.story[data-accent]::before {
+  content: "";
+  display: block;
+  position: relative;
+  height: 6px;
+  margin-bottom: -6px;
+  background: var(--card-color);
+  border-radius: 7px 7px 0 0;
+  pointer-events: none;
+}
+@media (min-width: 768px) {
+  .story[data-accent]::before {
+    top: -12px;
+    border-radius: 3px;
+  }
+}
+.story[data-accent] .copy > h1 {
+  position: relative;
+}
+.story[data-accent] .copy > h1::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -13px;
+  width: 3em;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--card-color);
+  pointer-events: none;
+}
+.summary .cover {
+  position: relative;
+  border-radius: 9px;
+}
+.strip > a:is(:hover,:focus-visible) {
+  transform: none;
+}
+:is(.strip,.adjacent) > a::after,
+.summary .cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--card-color,#E60045);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #0002;
+  pointer-events: none;
+}
+.recent a > img,
+.recent a > .journal-recent-placeholder {
+  outline: 3px solid var(--card-color,#E60045);
+  outline-offset: -3px;
+}
+.summary .rainbow {
+  position: relative;
+  vertical-align: baseline;
+}
+.summary a.rainbow,
+.adjacent a > span,
+.featured button {
+  --lift: -5px;
+  background: var(--card-edge,#92002C);
+  color: var(--card-ink,#fff);
+  box-shadow: 0 3px 6px #14142935;
+  animation: none;
+  text-shadow: none;
+  isolation: isolate;
+  touch-action: manipulation;
+}
+.summary a.rainbow::after,
+.featured button::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0 0;
+  border-radius: inherit;
+  pointer-events: auto;
+}
+.summary a.rainbow:hover {
+  transform: none;
+}
+.summary a.rainbow::before,
+.adjacent a > span::before,
+.featured button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--card-color,#E60045);
+  box-shadow: inset 0 1px 0 #ffffff55, inset 0 -1px 0 #0001;
+  pointer-events: none;
+}
+.summary a.rainbow > .card-label,
+.adjacent a > span .nav-arrow,
+.featured button .nav-arrow {
+  position: relative;
+  display: block;
+  pointer-events: none;
+}
+:is(.summary a.rainbow,.adjacent a > span,.featured button)::before,
+:is(.summary a.rainbow,.adjacent a > span,.featured button) > :is(.card-label,.nav-arrow) {
+  transform: translateY(var(--lift));
+  transition: transform 180ms cubic-bezier(.18,.84,.32,1.38), filter 140ms ease;
+}
+@media (hover:hover) and (pointer:fine) {
+  .summary a.rainbow:hover,
+  .adjacent a:hover > span,
+  .featured button:hover {
+    --lift: -8px;
+  }
+  :is(.summary a.rainbow:hover,.adjacent a:hover > span,.featured button:hover)::before {
+    filter: saturate(1.1);
+  }
+}
+.summary a.rainbow[data-motion="rest"],
+.adjacent a[data-motion="rest"] > span,
+.featured button[data-motion="rest"] {
+  --lift: -5px;
+}
+.summary a.rainbow[data-motion="down"],
+.adjacent a[data-motion="down"] > span,
+.featured button[data-motion="down"] {
+  --lift: -1px;
+}
+:is(.summary a.rainbow,.featured button)[data-motion="down"]::before,
+.adjacent a[data-motion="down"] > span::before,
+:is(.summary a.rainbow,.adjacent a,.featured button)[data-motion="down"] :is(.card-label,.nav-arrow) {
+  transition-duration: 45ms;
+}
+@keyframes card-rebound {
+  0% { transform: translateY(-1px) }
+  37% { transform: translateY(-12px) }
+  70% { transform: translateY(-4px) }
+  100% { transform: translateY(-5px) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(.summary a.rainbow[data-motion="rebound"],.adjacent a[data-motion="rebound"] > span,.featured button[data-motion="rebound"])::before,
+  :is(.summary a.rainbow[data-motion="rebound"],.adjacent a[data-motion="rebound"] > span,.featured button[data-motion="rebound"]) > :is(.card-label,.nav-arrow) {
+    animation: card-rebound 420ms cubic-bezier(.32,.08,.46,1) both;
+  }
+}
+:is(.featured button,.summary a.rainbow,.adjacent > a,.strip > a,.summary .cover,.recent a):focus-visible {
+  outline: 3px solid #17142c;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px white, 0 0 0 7px #17142c;
+}
+:is(.summary .cover,.strip > a):focus-visible {
+  outline: 3px solid white;
+  outline-offset: -7px;
+}
+:is(.summary .cover,.strip > a):focus-visible::after {
+  box-shadow: inset 0 0 0 6px #17142c;
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(.summary a.rainbow,.adjacent a > span,.featured button)::before,
+  :is(.summary a.rainbow,.adjacent a > span,.featured button) > :is(.card-label,.nav-arrow) {
+    transform: translateY(-5px);
+    transition: none;
+  }
+  .adjacent a > span,.featured button { transition: none }
+  .strip { scroll-behavior: auto }
+}
 `
 const style = '/diary-' + digest(css) + '.css'
 const clean = html => html.replace(/<script defer src="\/diary-[a-f0-9]{20}\.js"><\/script>/g, '')
@@ -592,8 +971,10 @@ if (!homepage.includes(shell.css) || !homepage.includes('class="featured"')) {
 }
 const version = digest([process.env.VERCEL_GIT_COMMIT_SHA, homepage.replaceAll(shell.css, source), css, read('diary.mjs')].join('\n'))
 const script = '/diary-' + version + '.js'
+const watcher = '(' + watchRelease.toString() + ')(' + JSON.stringify(version) + ')'
+patchJournal('\n;' + watcher + '\n')
 write('public' + style, css)
-write('public' + script, '(' + installDiary.toString() + ')(' + JSON.stringify(version) + ',' + bindAnnouncement.toString() + ')\n')
+write('public' + script, '(' + installDiary.toString() + ')(' + watcher + ',' + bindAnnouncement.toString() + ')\n;(' + installCardControls.toString() + ')()\n')
 write('public/diary-version.json', JSON.stringify({ version }))
 
 for (const name of readdirSync('public', { recursive: true })) {
@@ -605,24 +986,44 @@ for (const name of readdirSync('public', { recursive: true })) {
     continue
   }
   if (!name.endsWith('.html')) continue
-  const html = preparePage(read(file))
+  if (name === 'analytics-notice.html') {
+    const notice = read(file).replace(/<script data-release>[\s\S]*?<\/script>/g, '')
+    write(file, notice.replace('</html>', '<script data-release>' + watcher + '</script></html>'))
+    continue
+  }
+  const html = cardMarkup(preparePage(read(file)))
   if (!html.includes(shell.css) || !html.includes('id="__next"')) continue
   let page = html.replace(/diary-nav-[a-f0-9]{20}\.js/g, navigation.original).replaceAll(navigation.original, navigation.file)
   page = page.replace(/\/(?:_buildManifest|_diary-[a-f0-9]{20})\.js"/, '/' + navigation.routeFile + '"')
+  if (name.startsWith('post/') && page.includes('<article class="panel story">')) {
+    const accent = storyAccents[name.split('/')[1]]
+    if (!Number.isInteger(accent)) throw new Error('Unknown article: ' + name)
+    page = replaceOnce(page, '<article class="panel story">', '<article class="panel story" data-accent="' + accent + '">')
+  }
   if (page.includes('class="strip"')) page = prioritizeCover(page, name.startsWith('post/'))
   if (name.startsWith('post/') && !page.includes('data-entry>')) page = page.replace('</head>', entry + '</head>')
   write(file, page.replaceAll(shell.css, style).replace('</body>', '<script defer src="' + script + '"></script></body>'))
 }
 write('lib/journal-shell.json', JSON.stringify({ ...shell, diaryStyle: source, css: style }))
 const template = 'api/journal.js'
-const content = read(template)
+let content = cardMarkup(read(template))
+if (!content.includes('function liveCardAccent(')) {
+  const card = 'function card(p) {'
+  content = replaceOnce(content, card, liveAccent + card)
+  content = replaceOnce(content, '<article class="panel summary journal-archive-card">',
+    `<article class="panel summary journal-archive-card"'+(J.legacySlugs.includes(p.slug)?'':' data-accent="'+liveCardAccent(p.slug)+'"')+'>`)
+}
+if (content.includes('<article class="panel story">')) {
+  content = replaceOnce(content, '<article class="panel story">',
+    `<article class="panel story" data-accent="'+liveCardAccent(p.slug)+'">`)
+}
 const brandPattern = /<a class="brand" href="\/">[\s\S]*?<\/a>/
 const brand = homepage.match(brandPattern)?.[0]
 if (!brand || !brandPattern.test(content)) throw new Error('Missing diary brand')
 const dynamic = prepareHeader(content).replace(/src="\/journal\.js(?:\?v=[a-f0-9]+)?"/, 'src="/journal.js?v=' + digest(read('public/journal.js')) + '"').replace(brandPattern, () => brand.replaceAll("'", "&#39;")).replace(/(<div id="journal-current-update">)<p>[^<]*<\/p>/, '$1')
 const journalPage = dynamic.includes('data-entry>') ? dynamic :
   replaceOnce(dynamic, '</head>', "' + (content.includes('journal-article-layout') ? " + JSON.stringify(entry) + " : '') + '</head>")
-if (journalPage !== content) write(template, journalPage)
+if (journalPage !== read(template)) write(template, journalPage)
 
 const library = 'lib/journal.js'
 const helpers = read(library)
