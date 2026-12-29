@@ -24,7 +24,7 @@ function readUpdate(data) {
       typeof publishedAt !== 'string' || !Number.isFinite(Date.parse(publishedAt))) {
     throw new Error('Invalid update')
   }
-  return { title, message, publishedAt }
+  return { title, message, publishedAt, ...announcementPhotos(data[0]) }
 }
 
 module.exports = async function diaryUpdates(req, res) {
@@ -37,6 +37,7 @@ module.exports = async function diaryUpdates(req, res) {
   const target = config()
   if (!target) return res.status(200).json({ status: 'not_configured', update: null })
   try {
+    async function load(document) {
     const response = await fetch(target.endpoint, {
       method: 'POST',
       redirect: 'error',
@@ -47,10 +48,15 @@ module.exports = async function diaryUpdates(req, res) {
         'Content-Type': 'application/json',
         Accept: 'application/json'
       },
-      body: JSON.stringify({ query })
+      body: JSON.stringify({ query: document })
     })
     if (!response.ok) throw new Error('Unavailable')
     const result = await response.json()
+    return result
+    }
+    let result
+    try { result = await load(query.replace('    publishedAt','    publishedAt\n    announcementPhotos(first: 50) { url mimeType }')) } catch {}
+    if (!Array.isArray(result?.data?.diaryUpdates) || result.errors?.length) result = await load(query)
     if (result.errors?.length) throw new Error('Invalid response')
     const update = readUpdate(result.data?.diaryUpdates)
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=30, must-revalidate')
@@ -58,4 +64,18 @@ module.exports = async function diaryUpdates(req, res) {
   } catch {
     return res.status(503).json({ status: 'unavailable', update: null })
   }
+}
+
+function announcementPhotos(row) {
+  const seen = new Set()
+  const photos = []
+  for (const file of Array.isArray(row.announcementPhotos) ? row.announcementPhotos : []) {
+    if (!/^image\/(?:png|jpe?g|webp|gif|avif)$/i.test(file?.mimeType)) continue
+    let url
+    try { url = new URL(file.url) } catch { continue }
+    if (url.protocol !== 'https:' || url.username || url.password || seen.has(url.href)) continue
+    seen.add(url.href)
+    photos.push(url.href)
+  }
+  return photos.length ? {photos} : {}
 }
