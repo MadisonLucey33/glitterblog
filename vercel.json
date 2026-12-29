@@ -54,6 +54,9 @@
     }
   ],
   "rewrites": [
+    {"source": "/journal-posts.xml", "destination": "/api/post-map"},
+    {"source": "/category/slime-life/", "destination": "/api/journal?view=slimeLife"},
+    {"source": "/category/slime-life", "destination": "/api/journal?view=slimeLife"},
     {
       "source": "/journal/",
       "destination": "/api/journal?view=posts"

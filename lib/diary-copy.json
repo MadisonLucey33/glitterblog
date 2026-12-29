@@ -1,0 +1,50 @@
+{
+  "blog-1": {
+    "title": "My Road Trip from Pennsylvania to Seattle via Route 66",
+    "description": "I’m leaving Milford, Pennsylvania, for my software engineering internship at Amazon in Seattle. Along the way, I’ll follow what’s left of Route 66."
+  },
+  "blog-2": {
+    "title": "My Chicago Weekend at the Riverwalk and Navy Pier",
+    "description": "I heard jazz on the Chicago Riverwalk at night. The next morning I got a different view of Lake Michigan from the Ferris wheel at Navy Pier."
+  },
+  "blog-3": {
+    "title": "Getting Around Chicago and My Stop at Cloud Gate",
+    "description": "I left my car at the Hyatt and explored Chicago on foot, by bus and by cab. Before heading down Route 66, I had one photo left to take at Cloud Gate."
+  },
+  "blog-4": {
+    "title": "Lights Out at Fantastic Caverns in Springfield, Missouri",
+    "description": "On my Route 66 trip, I stopped at Fantastic Caverns in Missouri. Our guide turned out the lights, then showed us just how bright a single match could be."
+  },
+  "blog-5": {
+    "title": "A Midnight Stop at Cadillac Ranch in Texas",
+    "description": "I missed dinner at the Big Texan by 15 minutes. By midnight, I was walking across a field with my flashlight and tripod to photograph Cadillac Ranch."
+  },
+  "blog-6": {
+    "title": "My New Mexico Road Trip and a Visit to the Navajo Nation",
+    "description": "In New Mexico I met a young woman who told me how she carries on her mother’s and grandmother’s tradition of making clothing and jewelry by hand."
+  },
+  "blog-7": {
+    "title": "My San Francisco Detour to the Palace of Fine Arts",
+    "description": "I took a detour through San Francisco to see the Golden Gate Bridge and stumbled on a garden at the Palace of Fine Arts that made me wish I had my easel."
+  },
+  "blog-8": {
+    "title": "A Memorial Day Weekend Stop in Eugene, Oregon",
+    "description": "After three hotels in Eugene were full, I found a lodge that reminded me of Twin Peaks. I had a balcony, a garden view and a week’s worth of homework."
+  },
+  "blog-9": {
+    "title": "My First Day as an Amazon Intern in Seattle",
+    "description": "After a year of planning, I met my fellow Amazon Future Engineers in Seattle. We moved in, I visited the Spheres and I met another chess player."
+  },
+  "blog-10": {
+    "title": "Las Vegas, the Venetian and the Mojave Desert",
+    "description": "I reached Las Vegas at dusk, checked in at the Venetian and spent the next day by the pool and exploring the shops before driving into the Mojave Desert."
+  },
+  "blog-11": {
+    "title": "Behind the Scenes at TEDxLancaster 2021",
+    "description": "I helped organize TEDxLancaster at the Fulton Opera House. Come backstage with me, from scanning tickets at the door to giving the speakers a pep talk."
+  },
+  "blog-12": {
+    "title": "My Amazon Job Offer and the Blog I Built in JavaScript",
+    "description": "I started this diary on my way to Seattle. Since then, I’ve rebuilt the blog in JavaScript, graduated and received a full-time job offer from Amazon."
+  }
+}

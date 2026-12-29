@@ -1,3 +1,4 @@
+import discovery from './lib/discovery.cjs'
 import { Script } from 'node:vm'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
@@ -356,6 +357,22 @@ function replaceOnce(text, marker, replacement) {
   return text.replace(marker, () => replacement)
 }
 
+const shopLabel = 'Shop CatsCraft Slime'
+const shopURL = 'https://catscraft.com/'
+const shopAttrs = 'href="' + shopURL + '" target="_blank" rel="noopener noreferrer"'
+function shopFooter(html) {
+  if (html.includes('class="catscraft-footer"')) return html
+  return html.replace(/(<a href="mailto:[^"]+">[^<]+<\/a>)(?=<\/nav>)/,
+    '$1<a class="catscraft-footer" ' + shopAttrs + '>' + shopLabel + '</a>')
+}
+function shopLinks(html) {
+  if (!html.includes('class="diary-actions"')) {
+    const portfolio = /<a class="push" href="[^"]+"[^>]*><span class="shadow"[^>]*><\/span><span class="edge"[^>]*><\/span><span class="front">Career Portfolio[^<]*<\/span><\/a>/
+    html = html.replace(portfolio, old => '<span class="diary-actions">' + old +
+      '<a class="push catscraft-shop" ' + shopAttrs + '><span class="shadow" aria-hidden="true"></span><span class="edge" aria-hidden="true"></span><span class="front">' + shopLabel + '</span></a></span>')
+  }
+  return shopFooter(html)
+}
 function buildNavigation() {
   const folder = 'public/_next/static/chunks/'
   const candidates = readdirSync(folder).filter(file => /^243-[a-f0-9]+\.js$/.test(file))
@@ -409,6 +426,22 @@ function useArticlePosition(slug) {
     throw new Error('Check the React portal module for this export.')
   }
   code = patchCards(patchAnnouncement(code))
+  // Next Head must keep the same metadata when a reader changes pages.
+  const oldHead = "(0,r.jsxs)(s(),{children:[(0,r.jsx)(\"title\",{children:j}),(0,r.jsx)(\"meta\",{name:\"description\",content:d?.excerpt||\"Madison Lucey’s travel diary, from Pennsylvania to Seattle by way of Route 66, with photographs and stories from the road.\"})]})"
+  const newHead = '(0,r.jsxs)(s(),{children:('+JSON.stringify(headRows)+')[d?.slug||n||"home"].map(([tag,props],idx)=>(0,r.jsx)(tag,props,"seo-"+idx))})'
+  code = replaceOnce(code,oldHead,newHead)
+  // The live Slime Life archive runs on the journal endpoint, outside the static Next router.
+  for (const [factory, prefix] of [['jsx','href:"/category/"'],['jsxs','"aria-current":n===e.name?"page":void 0,href:"/category/"']]) {
+    const marker='a.map(e=>(0,r.'+factory+')(DiaryLink,{'+prefix
+    code=replaceOnce(code,marker,'[...a,{slug:"slime-life",name:"Slime Life"}].map(e=>(0,r.'+factory+')(e.slug==="slime-life"?"a":DiaryLink,{'+prefix)
+  }
+
+  const portfolio = 'e.portfolio&&(0,r.jsx)("a",{className:"push",href:e.portfolio,target:"_blank",rel:"noopener noreferrer",onClick:()=>u("portfolio"),children:(0,r.jsx)(c,{children:"Career Portfolio ✨"})})'
+  const shop = 'href:'+JSON.stringify(shopURL)+',target:"_blank",rel:"noopener noreferrer",children:'
+  code = replaceOnce(code,portfolio,'(0,r.jsxs)("span",{className:"diary-actions",children:['+portfolio+',(0,r.jsx)("a",{className:"push catscraft-shop",'+shop+'(0,r.jsx)(c,{children:'+JSON.stringify(shopLabel)+'})})]})')
+  const email = code.match(/\(0,r\.jsx\)\("a",\{href:"mailto:[^"]+",children:"[^"]+"\}\)/)?.[0]
+  if (!email) throw Error('Check footer email location')
+  code = replaceOnce(code,email,email+',(0,r.jsx)("a",{className:"catscraft-footer",'+shop+JSON.stringify(shopLabel)+'})')
   new Script(code)
   const file = 'diary-nav-' + digest(code) + '.js'
   write(folder + file, code)
@@ -625,12 +658,25 @@ function patchJournal(release) {
 
 const legacyCards = JSON.parse(read('lib/journal-legacy.json'))
 const storyAccents = Object.fromEntries(legacyCards.map((post, i) => [post.slug, i % cardPalette.length]))
+// Pre-render permanent pages. New Hygraph posts have their own live sitemap.
+const pages = discovery.staticPages(legacyCards,read)
+const headRows = Object.fromEntries(Object.entries(pages).map(([k,p])=>[k,discovery.tags(p)]))
+const byPath = new Map(Object.entries(pages).map(([k,p])=>[p.path,k]))
+write('public/sitemap.xml', discovery.sitemap(['/diary-pages.xml','/journal-posts.xml'],true))
+write('public/diary-pages.xml', discovery.sitemap([...byPath.keys(),'/category/slime-life/']))
+write('public/robots.txt', 'User-agent: *\nAllow: /\n\nSitemap: '+discovery.absolute('/sitemap.xml')+'\n')
 const navigation = buildNavigation()
 const shell = JSON.parse(read('lib/journal-shell.json'))
 const original = readdirSync('public/_next/static/css').find(name => '/_next/static/css/' + name === shell.css)
 if (!original && !shell.diaryStyle) throw new Error('Original diary stylesheet not found.')
 const source = shell.diaryStyle || shell.css
 const css = read('public' + source) + `
+.headrow .diary-actions{display:grid;gap:13px;justify-self:end;max-width:100%}
+.headrow .diary-actions .push{justify-self:stretch}
+.headrow .diary-actions .front{min-width:0;padding-inline:clamp(14px,2.2vw,34px)}
+@media(max-width:767px){.headrow .diary-actions{justify-self:center}}
+footer .catscraft-footer{white-space:nowrap}
+
 .mast .wave {
   pointer-events: none;
 }
@@ -978,6 +1024,23 @@ ${cardColors()}
   .adjacent a > span,.featured button { transition: none }
   .strip { scroll-behavior: auto }
 }
+.mast .headrow .diary-nav {
+  grid-template-columns: auto auto auto;
+  justify-content:center;
+  column-gap:clamp(10px,1.4vw,22px);
+}
+.mast .headrow .diary-nav .home {grid-column:1 / -1;grid-row:1;justify-self:center}
+.mast .headrow .diary-nav a:not(.home){grid-row:2;min-width:0;justify-self:center}
+@media(max-width:1100px) and (min-width:1024px){
+ .mast .headrow .diary-nav{font-size:14px;column-gap:10px}
+}
+@media(max-width:380px){.mast .headrow .diary-nav{font-size:14px;column-gap:12px}}
+.slime-intro {max-width:52rem;margin:0 auto 28px;padding:clamp(18px,4vw,36px);color:#20212b;line-height:1.75}
+.slime-intro h2{font-size:clamp(21px,3vw,29px);line-height:1.25;margin:0 0 16px}
+.slime-intro h3{font-size:1.2rem;line-height:1.35;margin:1.35em 0 .3em}
+.slime-intro p{margin:0}
+.slime-intro a,.journal-card-meta a.slime-link{color:#084db1;text-decoration:underline;text-underline-offset:3px}
+
 `
 const style = '/diary-' + digest(css) + '.css'
 const clean = html => html.replace(/<script defer src="\/diary-[a-f0-9]{20}\.js"><\/script>/g, '')
@@ -1030,7 +1093,11 @@ function prepareHeader(html) {
     html = html.slice(0,index+end.length) + region + html.slice(index+end.length)
   }
   if (!html.includes(fontHints)) html = html.replace('<link rel="stylesheet"', fontHints + '<link rel="stylesheet"')
-  return html
+  if (!html.includes('Travel</a><a href="/category/slime-life/"')) {
+    html = html.replace(/<a (?:aria-current="page" )?href="\/category\/travel\/"(?: aria-current="page")?>([\s\S]*?)Travel<\/a>/g,
+      (original,icon)=>original+'<a href="/category/slime-life/">'+icon+'Slime Life</a>')
+  }
+  return shopLinks(html)
 }
 function preparePage(html) {
   return withoutTagline(clean(prepareHeader(html))).replace(/(<\/a>)<p>[^<]*<\/p>(?=<nav class="journal-links")/, '$1')
@@ -1040,7 +1107,7 @@ const homepage = preparePage(read('public/index.html'))
 if (!homepage.includes(shell.css) || !homepage.includes('class="featured"')) {
   throw new Error('Check the diary homepage and stylesheet before publishing.')
 }
-const version = digest([process.env.VERCEL_GIT_COMMIT_SHA, homepage.replaceAll(shell.css, source), css, read('diary.mjs')].join('\n'))
+const version = digest([process.env.VERCEL_GIT_COMMIT_SHA, homepage.replaceAll(shell.css, source), css, JSON.stringify(headRows), read('diary.mjs')].join('\n'))
 const script = '/diary-' + version + '.js'
 const watcher = '(' + watchRelease.toString() + ')(' + JSON.stringify(version) + ')'
 patchJournal('\n;' + watcher + '\n')
@@ -1073,9 +1140,15 @@ for (const name of readdirSync('public', { recursive: true })) {
   }
   if (page.includes('class="strip"')) page = prioritizeCover(page, name.startsWith('post/'))
   if (name.startsWith('post/') && !page.includes('data-entry>')) page = page.replace('</head>', entry + '</head>')
+  const key = byPath.get('/'+name.replace(/index\.html$/,''))
+  if(key) {
+    const originalHead = page.match(/<title data-next-head="">[^<]*<\/title><meta name="description" content="[^"]*" data-next-head=""\/>(?:<link rel="canonical"[^>]* data-next-head=""\/>[\s\S]*?<script type="application\/ld\+json" data-next-head="">[^<]*<\/script>)?/)?.[0]
+    if(!originalHead) throw Error('Check search metadata for '+name)
+    page = replaceOnce(page,originalHead,discovery.render(headRows[key],true))
+  }
   write(file, page.replaceAll(shell.css, style).replace('</body>', '<script defer src="' + script + '"></script></body>'))
 }
-write('lib/journal-shell.json', JSON.stringify({ ...shell, diaryStyle: source, css: style }))
+write('lib/journal-shell.json', JSON.stringify({ ...shell, footer:shopFooter(shell.footer), diaryStyle: source, css: style }))
 const template = 'api/journal.js'
 let content = cardMarkup(read(template))
 if (!content.includes('function liveCardAccent(')) {
