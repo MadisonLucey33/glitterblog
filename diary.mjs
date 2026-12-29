@@ -421,6 +421,26 @@ function useArticlePosition(slug) {
   return { original, file, routeFile }
 }
 
+function announcementParts(text) {
+  const parts = []
+  let start = 0
+  for (const m of text.matchAll(/(?:^|[\s(\[{"'“‘])((?:https?:\/\/|www\.)[^\s<>"'“”‘’]+)/gi)) {
+    const pos = m.index + m[0].length - m[1].length
+    let label = m[1].replace(/[.,;:!?]+$/, '')
+    for (const [a,b] of ['()', '[]', '{}']) {
+      while (label.endsWith(b) && label.split(b).length > label.split(a).length)
+        label = label.slice(0,-1)
+    }
+    let url
+    try { url = new URL(/^www\./i.test(label) ? 'https://' + label : label) }
+    catch { continue }
+    if (!url.hostname || url.username || url.password) continue
+    parts.push(text.slice(start,pos), {text:label, href:url.href})
+    start = pos + label.length
+  }
+  return [...parts, text.slice(start)]
+}
+
 function announcementStore(item) {
   const key = 'diary-published-update'
   try {
@@ -487,12 +507,18 @@ function DiaryAnnouncement({route}){
         (0,r.jsx)("time",{dateTime:update.publishedAt,children:date})
     ]}),
     expanded && panel ? a(8465).createPortal((0,r.jsx)("div",{
-      className:"diary-update-message",children:update.message
+      className:"diary-update-message",children:[
+        ...announcementParts(update.message).map((v,i)=>typeof v==="string" ? v :
+          (0,r.jsx)("a",{href:v.href,target:"_blank",rel:"noopener noreferrer",children:v.text},"link-"+i)),
+        ...(update.photos||[]).map((url,i)=>(0,r.jsx)("img",{
+          src:url,alt:update.title+" — photo "+(i+1),loading:"lazy",decoding:"async",className:"diary-photo"
+        },url))
+      ]
     }),panel) : null
   ]});
 }
 `
-  return code.slice(0,start) + announcementStore.toString() + '\n' + loadAnnouncement.toString() + component + code.slice(end)
+  return code.slice(0,start) + announcementParts.toString() + '\n' + announcementStore.toString() + '\n' + loadAnnouncement.toString() + component + code.slice(end)
 }
 
 async function loadAnnouncement(signal) {
@@ -531,6 +557,7 @@ function patchJournal(release) {
   const header = `'use strict'
 ;(async function(){
   ${bindAnnouncement}
+  ${announcementParts}
   ${announcementStore}
   ${loadAnnouncement}
   bindAnnouncement()
@@ -565,7 +592,26 @@ function patchJournal(release) {
       time.dateTime = item.publishedAt
       time.textContent = new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'America/New_York'}).format(new Date(item.publishedAt))
     }
-    if (message.textContent !== item.message) message.textContent = item.message
+    message.replaceChildren()
+    for (const v of announcementParts(item.message)) {
+      if (typeof v==='string') { message.append(v); continue }
+      const link = document.createElement('a')
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      link.href=v.href
+      link.textContent=v.text
+      message.append(link)
+    }
+    for (const [i,url] of (item.photos||[]).entries()) {
+      if (typeof url !== 'string' || !url.startsWith('https://')) continue
+      const img=document.createElement('img')
+      img.className='diary-photo'
+      img.loading='lazy'
+      img.decoding='async'
+      img.src=url
+      img.alt=item.title+' — photo '+(i+1)
+      message.append(img)
+    }
     if (!button.isConnected) container.append(button)
   }
   show(announcementStore())
@@ -781,9 +827,34 @@ ${cardColors()}
   position: relative;
   border-radius: 9px;
 }
-.strip > a:is(:hover,:focus-visible) {
-  transform: none;
+/* Featured post lift and announcement links */
+@media (prefers-reduced-motion: no-preference) {
+  .featured .strip > a { transition: transform .22s ease; }
+  .featured .strip > a:focus-visible { transform: translateY(-7px); }
 }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .featured .strip > a:hover { transform: translateY(-7px); }
+}
+.diary-update-message a[href], .journal-announcement p a[href] {
+  color: #0758c5;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  overflow-wrap: anywhere;
+}
+.mast .diary-update-message a[href], .headrow .diary-update-message a[href],
+#announcement-body .diary-update-message a[href] { color: #91d5ff; }
+.diary-update-message img.diary-photo, .journal-announcement img.diary-photo {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(100%, 46rem);
+  max-height: 75vh;
+  object-fit: contain;
+  margin: 1rem auto 0;
+  border-radius: 9px;
+}
+#journal-current-update .diary-update-message {white-space:pre-wrap; overflow-wrap:anywhere}
+
 :is(.strip,.adjacent) > a::after,
 .summary .cover::after {
   content: "";
