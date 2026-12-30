@@ -2,8 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "node restore-media.mjs",
-  "outputDirectory": "public",
+  "buildCommand": "node restore-media.mjs && node -e \"const fs=require('node:fs'),p=require('node:path'),skip=new Set(['public','api','vercel.json','diary.mjs']);fs.mkdirSync('blog4-static',{recursive:true});for(const file of fs.readdirSync('public'))if(!skip.has(file))fs.cpSync(p.join('public',file),p.join('blog4-static',file),{recursive:true});console.log('Blog4',require('./blog4-static/diary-version.json').version)\" ",
+  "outputDirectory": "blog4-static",
   "trailingSlash": true,
   "cleanUrls": false,
   "headers": [
