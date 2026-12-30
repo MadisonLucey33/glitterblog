@@ -575,4 +575,11 @@
   try { restore() } catch {}
   if (document.readyState === 'complete') schedule()
   return schedule
-})("490f52360a624b2f9c52")
+})("4bb976e44613ada2012d")
+
+;(()=>{const c=document.createElement("style");c.textContent=`
+ .entry-media .inline-photo[data-diary-caption]{position:relative}
+ .entry-media .inline-photo[data-diary-caption]::after{content:attr(data-diary-caption);position:absolute;bottom:9px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);box-sizing:border-box;padding:7px 13px;background:rgba(24,23,38,.86);color:#fff;font:500 15px/1.45 Montserrat,sans-serif;text-align:center;white-space:normal;overflow-wrap:anywhere;border-radius:7px;opacity:0;pointer-events:none;transition:opacity .15s}
+ .entry-media .inline-photo[data-diary-caption]:is(:hover,:focus-visible)::after{opacity:1}
+ @media(hover:none){.entry-media .inline-photo[data-diary-caption]::after{opacity:1}}
+ @media(prefers-reduced-motion:reduce){.entry-media .inline-photo[data-diary-caption]::after{transition:none}}`,document.head.append(c);let i;function n(){const s=location.pathname.match(/^\/post\/([^/]+)\/?$/)?.[1],r=document.querySelector(".entry-media");if(!s||!r)return;if(!i){i={},fetch("/photo-captions.json",{cache:"no-cache"}).then(t=>t.json()).then(t=>{t&&typeof t=="object"&&(i=t,n())}).catch(()=>{});return}const p=i[s]||{},e=r.querySelector(".inline-photo");let o="";r.querySelectorAll(".photo-picker button").forEach((t,l)=>{const d=p[l+1],a=typeof d=="string"?d.trim():"";a?t.title=a:t.removeAttribute("title"),t.getAttribute("aria-pressed")==="true"&&(o=a)}),e&&(o?(e.dataset.diaryCaption=o,e.setAttribute("aria-description",o)):(delete e.dataset.diaryCaption,e.removeAttribute("aria-description")))}new MutationObserver(n).observe(document.body,{childList:!0,subtree:!0,attributes:!0,attributeFilter:["aria-pressed","src"]}),n()})();
