@@ -1,0 +1,94 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node restore-media.mjs",
+  "outputDirectory": "public",
+  "trailingSlash": true,
+  "cleanUrls": false,
+  "headers": [
+    {
+      "source": "/reader-notes.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/journal.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/diary-version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/journal-posts.xml",
+      "destination": "/api/post-map"
+    },
+    {
+      "source": "/category/slime-life/",
+      "destination": "/api/journal?view=slimeLife"
+    },
+    {
+      "source": "/category/slime-life",
+      "destination": "/api/journal?view=slimeLife"
+    },
+    {
+      "source": "/announcements/",
+      "destination": "/api/journal?view=announcements"
+    },
+    {
+      "source": "/announcements",
+      "destination": "/api/journal?view=announcements"
+    },
+    {
+      "source": "/post/:slug((?!blog-(?:[1-9]|1[0-2])(?:/|$))[a-z0-9-]+)/",
+      "destination": "/api/journal?view=article&slug=:slug"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/journal/:slug/",
+      "destination": "/post/:slug/",
+      "permanent": true
+    },
+    {
+      "source": "/journal/",
+      "destination": "/",
+      "permanent": true
+    }
+  ]
+}
