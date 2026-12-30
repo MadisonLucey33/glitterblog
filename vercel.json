@@ -2,8 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "node restore-media.mjs && node diary.mjs",
-  "outputDirectory": "public",
+  "buildCommand": "node restore-media.mjs && mkdir -p blog8-static && for item in public/*; do case \"$item\" in public/public|public/api|public/vercel.json|public/*.mjs|public/*.cjs) continue ;; esac; cp -R \"$item\" blog8-static/ || exit 1; done",
+  "outputDirectory": "blog8-static",
   "trailingSlash": true,
   "cleanUrls": false,
   "headers": [
@@ -54,32 +54,41 @@
     }
   ],
   "rewrites": [
-    {"source": "/journal-posts.xml", "destination": "/api/post-map"},
-    {"source": "/category/slime-life/", "destination": "/api/journal?view=slimeLife"},
-    {"source": "/category/slime-life", "destination": "/api/journal?view=slimeLife"},
     {
-      "source": "/journal/",
-      "destination": "/api/journal?view=posts"
+      "source": "/journal-posts.xml",
+      "destination": "/api/post-map"
     },
     {
-      "source": "/journal/:slug/",
-      "destination": "/api/journal?view=article&slug=:slug"
+      "source": "/category/slime-life/",
+      "destination": "/api/journal?view=slimeLife"
+    },
+    {
+      "source": "/category/slime-life",
+      "destination": "/api/journal?view=slimeLife"
     },
     {
       "source": "/announcements/",
       "destination": "/api/journal?view=announcements"
     },
     {
-      "source": "/journal",
-      "destination": "/api/journal?view=posts"
-    },
-    {
-      "source": "/journal/:slug",
-      "destination": "/api/journal?view=article&slug=:slug"
-    },
-    {
       "source": "/announcements",
       "destination": "/api/journal?view=announcements"
+    },
+    {
+      "source": "/post/:slug((?!blog-(?:[1-9]|1[0-2])(?:/|$))[a-z0-9-]+)/",
+      "destination": "/api/journal?view=article&slug=:slug"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/journal/:slug/",
+      "destination": "/post/:slug/",
+      "permanent": true
+    },
+    {
+      "source": "/journal/",
+      "destination": "/",
+      "permanent": true
     }
   ]
 }

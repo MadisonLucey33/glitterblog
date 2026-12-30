@@ -5,4 +5,117 @@
 <p>I use Umami Cloud to see how many people visit my diary, which posts they read and roughly where readers are located.</p>
 <p>Umami processes network information including your IP address to estimate country, region and city. It uses a rotating identifier to estimate visitors. The tracker can report the page, referrer and browser or device information. I don’t keep a list of IP addresses for these statistics or send comment form entries to the tracker.</p>
 <p>The blog skips this tracker when your browser signals Global Privacy Control or Do Not Track. I haven’t enabled session replay. Hosting and comment services may process requests separately.</p>
-<p><a href="https://umami.is/privacy">Umami privacy information</a> · <a href="mailto:madisonlucey1@proton.me">Contact Madison</a></p></html>
+<p><a href="https://umami.is/privacy">Umami privacy information</a> · <a href="mailto:madisonlucey1@proton.me">Contact Madison</a></p><script data-release>(function watchRelease(version) {
+  const marker = 'diary-refresh'
+  const bookmark = 'diary-position'
+  const page = () => location.pathname + location.search + location.hash
+  const blocks = '.story .copy h1, .story .prose > *, .journal-rich-text > *, .entry-media, .journal-photos figure, .adjacent, #comments, .journal-announcement, article.summary'
+  let pending
+  let leaving = false
+  let timer
+  const edited = new WeakSet()
+  document.addEventListener('input', event => {
+    if (event.target.form) edited.add(event.target.form)
+  }, true)
+  document.addEventListener('reset', event => edited.delete(event.target), true)
+
+  function busy() {
+    if (document.hidden || !navigator.onLine || leaving) return true
+    if (document.activeElement?.matches('input,textarea,select,[contenteditable],iframe')) return true
+    if (document.querySelector('fieldset:disabled,.journal-comment-form button:disabled,.movie iframe,.inline-photo[aria-expanded="true"],.diary-update[aria-expanded="true"]')) return true
+    for (const field of document.querySelectorAll('textarea,input[name="name"],input[name="email"],[contenteditable="true"]')) {
+      if (field.isContentEditable ? field.textContent : field.value) {
+        if (field.name === 'name' || field.name === 'email') {
+          if (field.form?.elements.remember?.checked && !edited.has(field.form)) continue
+        }
+        return true
+      }
+    }
+    return false
+  }
+
+  function position() {
+    const nodes = Array.from(document.querySelectorAll(blocks))
+    const index = nodes.findIndex(node => {
+      const rect = node.getBoundingClientRect()
+      return rect.height && rect.top <= innerHeight / 3 && rect.bottom > innerHeight / 3
+    })
+    return { path: page(), time: Date.now(), y: scrollY, index, top: nodes[index]?.getBoundingClientRect().top }
+  }
+
+  function restore() {
+    const raw = sessionStorage.getItem(bookmark)
+    if (!raw) return
+    sessionStorage.removeItem(bookmark)
+    if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return
+    const saved = JSON.parse(raw)
+    if (saved.path !== page() || Date.now() - saved.time > 60000) return
+    const events = ['pointerdown', 'wheel', 'keydown', 'touchstart', 'input', 'pagehide']
+    const resize = new ResizeObserver(move)
+    function stop() {
+      resize.disconnect()
+      for (const name of events) removeEventListener(name, stop, true)
+    }
+    function move() {
+      if (page() !== saved.path || document.hidden) return stop()
+      const node = document.querySelectorAll(blocks)[saved.index]
+      const y = node?.getClientRects().length && saved.y > 0
+        ? scrollY + node.getBoundingClientRect().top - saved.top : saved.y
+      if (Number.isFinite(y) && Math.abs(scrollY - y) > 1) scrollTo({top:y,behavior:'instant'})
+    }
+    for (const name of events) addEventListener(name, stop, {capture:true,passive:true})
+    resize.observe(document.body)
+    move()
+    setTimeout(stop, 2500)
+  }
+
+  async function check() {
+    if (busy()) return
+    const path = page()
+    if (pending?.path === path) return
+    pending?.controller.abort()
+    const controller = new AbortController()
+    pending = {path,controller}
+    const timeout = setTimeout(() => controller.abort(), 5000)
+    try {
+      const response = await fetch('/diary-version.json', {cache:'no-store',signal:controller.signal})
+      if (!response.ok) return
+      const current = (await response.json()).version
+      if (controller.signal.aborted || path !== page() || busy()) return
+      if (typeof current !== 'string' || !/^[a-f0-9]{20}$/.test(current)) return
+      const key = location.pathname + ':' + current
+      if (current === version) {
+        if (sessionStorage.getItem(marker) === key) sessionStorage.removeItem(marker)
+        return
+      }
+      if (sessionStorage.getItem(marker) === key) return
+      sessionStorage.setItem(bookmark, JSON.stringify(position()))
+      sessionStorage.setItem(marker, key)
+      leaving = true
+      location.reload()
+    } catch {
+      return
+    } finally {
+      clearTimeout(timeout)
+      if (pending?.controller === controller) pending = null
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer)
+    timer = setTimeout(check, 300)
+  }
+  addEventListener('pagehide', () => {
+    clearTimeout(timer)
+    pending?.controller.abort()
+    pending = null
+  })
+  addEventListener('pageshow', schedule)
+  addEventListener('online', schedule)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) schedule()
+  })
+  try { restore() } catch {}
+  if (document.readyState === 'complete') schedule()
+  return schedule
+})("490f52360a624b2f9c52")</script></html>

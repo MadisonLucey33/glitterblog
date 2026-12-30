@@ -242,7 +242,7 @@ function useJournalFeed(category,enabled){
 }
 function JournalLinks(){
   return (0,r.jsxs)("nav",{className:"journal-links","aria-label":"Diary archives",children:[
-    (0,r.jsx)("a",{href:"/journal/",children:"All Posts"}),
+    (0,r.jsx)("a",{href:"/",children:"All Posts"}),
     (0,r.jsx)("span",{"aria-hidden":"true",children:"·"}),
     (0,r.jsx)("a",{href:"/announcements/",children:"Announcements"})
   ]});
@@ -251,7 +251,7 @@ function journalDate(date){
   return new Intl.DateTimeFormat("en-US",{dateStyle:"long",timeZone:"America/New_York"}).format(new Date(date));
 }
 function JournalCard({post}){
-  const url="/journal/"+encodeURIComponent(post.slug)+"/";
+  const url="/post/"+encodeURIComponent(post.slug)+"/";
   return (0,r.jsxs)("article",{className:"panel summary journal-live-card",children:[
     post.image&&(0,r.jsx)("a",{className:"cover",href:url,"aria-label":post.title,children:(0,r.jsx)("img",{src:post.image,alt:post.title,loading:"lazy",decoding:"async"})}),
     (0,r.jsxs)("div",{children:[
@@ -267,11 +267,11 @@ function JournalLatest({posts}){
   return (0,r.jsxs)("section",{className:"journal-live-feed","aria-label":"Latest diary entries",children:[
     (0,r.jsx)("h2",{className:"journal-live-heading",children:"Latest Posts"}),
     ...posts.map(post=>(0,r.jsx)(JournalCard,{post},post.slug)),
-    (0,r.jsx)("a",{className:"journal-all-link",href:"/journal/",children:"Browse all posts →"})
+    (0,r.jsx)("a",{className:"journal-all-link",href:"/",children:"Browse all posts →"})
   ]});
 }
 function JournalRecent({post}){
-  return (0,r.jsxs)("a",{href:"/journal/"+encodeURIComponent(post.slug)+"/",children:[
+  return (0,r.jsxs)("a",{href:"/post/"+encodeURIComponent(post.slug)+"/",children:[
     post.image?(0,r.jsx)("img",{src:post.image,alt:"",loading:"lazy"}):(0,r.jsx)("span",{className:"journal-recent-placeholder","aria-hidden":"true",children:""}),
     (0,r.jsxs)("span",{children:[(0,r.jsx)("time",{dateTime:post.date,children:journalDate(post.date)}),post.title]})
   ]});
