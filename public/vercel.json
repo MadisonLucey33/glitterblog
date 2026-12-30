@@ -2,8 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "node restore-media.mjs && node blog5.cjs",
-  "outputDirectory": "blog5-static",
+  "buildCommand": "node restore-media.mjs && mkdir -p blog8-static && for item in public/*; do case \"$item\" in public/public|public/api|public/vercel.json|public/*.mjs|public/*.cjs) continue ;; esac; cp -R \"$item\" blog8-static/ || exit 1; done",
+  "outputDirectory": "blog8-static",
   "trailingSlash": true,
   "cleanUrls": false,
   "headers": [
